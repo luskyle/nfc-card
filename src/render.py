@@ -10,6 +10,7 @@ os.makedirs(OUT, exist_ok=True)
 os.makedirs(TMP, exist_ok=True)
 
 W, H = 1772, 1181  # 150 x 100 mm @ 300 dpi
+A4_W, A4_H = 2480, 3508  # 210 x 297 mm @ 300 dpi
 
 F_HEAVY = '/usr/share/fonts/luskyle-fonts/AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-105-Heavy/AlibabaPuHuiTi-3-105-Heavy.otf'
 F_BOLD = '/usr/share/fonts/luskyle-fonts/AlibabaPuHuiTi-3/AlibabaPuHuiTi-3-85-Bold/AlibabaPuHuiTi-3-85-Bold.ttf'
@@ -180,6 +181,32 @@ def save(img, name):
     img.save(os.path.join(OUT, name + '.png'), dpi=(300, 300))
 
 
+def crop_marks(d, x, y):
+    offset, length, color, width = 8, 38, (154, 166, 181, 255), 2
+    for cx in (x, x + W):
+        for cy in (y, y + H):
+            sx = -1 if cx == x else 1
+            sy = -1 if cy == y else 1
+            d.line((cx + sx * offset, cy, cx + sx * (offset + length), cy), fill=color, width=width)
+            d.line((cx, cy + sy * offset, cx, cy + sy * (offset + length)), fill=color, width=width)
+
+
+def a4_sheet(card_path):
+    page = Image.new('RGBA', (A4_W, A4_H), (255, 255, 255, 255))
+    card = Image.open(card_path).convert('RGBA')
+    x = (A4_W - W) // 2
+    gap = (A4_H - 2 * H) // 3
+    ys = [gap, gap + H + gap]
+    for y in ys:
+        page.alpha_composite(card, (x, y))
+    d = ImageDraw.Draw(page)
+    for y in ys:
+        crop_marks(d, x, y)
+    note = '150 × 100 mm  ·  请以 100% 实际比例打印，并沿角线裁切'
+    d.text((A4_W // 2, 3335), note, font=f(F_MED, 32), fill=(160, 174, 189, 255), anchor='ma')
+    return page.convert('RGB')
+
+
 def render_white(name):
     cfg = DESIGNS[name]
     img = Image.new('RGBA', (W, H), (250, 252, 255, 255))
@@ -250,6 +277,22 @@ def write_pdf():
     imgs = [Image.open(os.path.join(OUT, f)).convert('RGB') for f in files]
     imgs[0].save(os.path.join(OUT, 'nfc-card-print-150x100mm.pdf'),
                  save_all=True, append_images=imgs[1:], resolution=300.0)
+
+    a4_files = []
+    for style, label in [
+        ('nfc-card-01-minimal-white', '01-minimal-white'),
+        ('nfc-card-02-deep-navy', '02-deep-navy'),
+        ('nfc-card-03-medical-aqua', '03-medical-aqua'),
+    ]:
+        sheet = a4_sheet(os.path.join(OUT, style + '.png'))
+        png_path = os.path.join(OUT, 'A4-' + label + '.png')
+        pdf_path = os.path.join(OUT, 'A4-' + label + '.pdf')
+        sheet.save(png_path, dpi=(300, 300))
+        sheet.save(pdf_path, resolution=300.0)
+        a4_files.append(sheet)
+
+    a4_files[0].save(os.path.join(OUT, 'A4-all-styles-3pages.pdf'),
+                     save_all=True, append_images=a4_files[1:], resolution=300.0)
 
 
 if __name__ == '__main__':
